@@ -11,7 +11,7 @@ let package = Package(
         .library(name: "CoreDataMapping", targets: ["CoreDataMapping"])
     ],
     targets: [
-        .target(name: "CoreDataMapping"),
+        .target(name: "CoreDataMapping", swiftSettings: [.swiftLanguageMode(.v6)]),
         .testTarget(
             name: "CoreDataMappingTests",
             dependencies: ["CoreDataMapping"],

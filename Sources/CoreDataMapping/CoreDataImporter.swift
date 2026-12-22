@@ -127,7 +127,7 @@ public nonisolated final class CoreDataImporter: @unchecked Sendable {
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { continuation in
                 context.perform { [context] in
-                    context.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy
+                    context.mergePolicy = NSMergePolicy.mergeByPropertyObjectTrump
                     context.undoManager = nil
                     let result: Result<Value, Error>
                     do {
