@@ -22,7 +22,8 @@ sets scalar fields and relationships explicitly; it does not call `save`,
 `Tests/CoreDataMappingTests/Resources/TestModel.xcdatamodeld` is one shared test
 schema with 49 entities: 15 for a medical congress, 11 for a marketplace, 12 for
 a university, and 11 for travel booking. `Support/TestStack.swift` loads it into
-a separate `NSInMemoryStoreType` for each test. `MedicalCongress`, `Marketplace`,
+a separate `NSInMemoryStoreType` for each graph test. Integration tests use
+temporary SQLite files. `MedicalCongress`, `Marketplace`,
 `University`, and `TravelBooking` each have their own `NSManagedObject` classes,
 small graphs, mapping rules, and scenarios. The schema and fixtures are excluded
 from the library target; the test target has no networking, repository, or domain
@@ -49,12 +50,24 @@ Cancellation is cooperative and does not interrupt an SQLite save already in
 progress. Undo is disabled, and autorelease pools limit temporary Objective-C
 allocations.
 
+Cancellation while queued is observed when the operation reaches the front
+of the queue. Its mapper is skipped and the caller receives `CancellationError`.
+The importer uses `NSMergePolicy.mergeByPropertyObjectTrump` on its context.
+
 `read` rejects mutations with `CoreDataImportError.mutationDuringRead` and
 accumulates only Swift values. `transaction` is one small atomic operation, not a
 way to process an unbounded dataset. Separate `write` and `read` calls do not
 form a shared transaction: another import can finish between them.
 
 ## Identity, lookup, and memory
+
+The package and tests compile in Swift 6 language mode. The `Sendable`
+identity descriptor stores two strings and a sendable key path. It can cross
+queues while the managed object stays on its context queue.
+
+`insert` checks the model-selected class before registering the new object.
+If the mapper catches `unexpectedEntityType`, earlier changes in the batch
+remain pending and the failed insert leaves no extra row.
 
 An entity with a stable global identity needs a required attribute, a matching
 Core Data uniqueness constraint, and a `CoreDataEntityIdentity` descriptor.

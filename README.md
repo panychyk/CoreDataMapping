@@ -27,6 +27,10 @@ persistence operations without depending on an application schema.
 - iOS 16+
 - macOS 15+
 
+The package and its tests use Swift 6 language mode. Identity descriptors
+are `Sendable`. The [identity example](CORE_GUIDE.md#2-minimal-write-and-read)
+covers key path annotations for client code.
+
 ## Installation
 
 Add CoreDataMapping to the dependencies in `Package.swift`:
@@ -120,7 +124,8 @@ contracts in detail.
 
 The test target uses one shared Core Data schema for the MedicalCongress,
 Marketplace, University, and TravelBooking systems. Their graph tests each use
-a separate in-memory store; disk-backed tests cover SQLite reopening. The
+a separate in-memory store. Disk-backed tests cover reopening SQLite, reading
+from another container during writes, and importing up to 100,000 rows. The
 scenarios cover shared and owned relationships, updates, multiple imports,
 rollback, and cancellation. The schema and fixtures are excluded from the
 library product. See [TESTING.md](TESTING.md) for the suite inventory and

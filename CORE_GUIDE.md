@@ -46,6 +46,10 @@ the importer and never passes `NSManagedObject` instances outside it. Input to
 | `replace(with:)` / `replaceUnordered(with:)` | New relationship membership without deleting entities |
 | `reconcileOwned` / `deleteSurplusOwned` | Deletes surplus owned children in a **full** snapshot |
 
+If `insert` throws `unexpectedEntityType`, catching it in the mapper leaves
+the context unchanged by that call. Propagate the error to the importer
+to roll back the whole current batch.
+
 `existing` and both `upsert` methods accept `prefetching` for relationships the
 mapper will read. They return an `[Id: Entity]` lookup that lives only within
 the current importer operation.
@@ -65,6 +69,13 @@ nonisolated extension ReservationTopicEntity {
     )
 }
 ```
+
+In Swift 6 the literal above carries its `Sendable` guarantee. You can capture
+`ReservationTopicEntity.identity` in the importer's closures. When passing the
+path through a helper, preserve the full parameter type
+`ReferenceWritableKeyPath<ReservationTopicEntity, Int64> & Sendable` for an
+`Int64` ID. Erasing `Sendable` can produce a compiler warning. Swift 5 language
+mode may also warn on literals without `InferSendableFromCaptures` enabled.
 
 With `topicSnapshots: [TopicSnapshot]` prepared, use an importer created from
 the loaded persistent container:

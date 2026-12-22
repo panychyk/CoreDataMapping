@@ -21,7 +21,8 @@ fields і relationships; він не викликає `save`, `rollback` або 
 тестова схема з 49 Entity: 15 для медичного конгресу, 11 для маркетплейсу,
 12 для університету й 11 для бронювання подорожей.
 `Support/TestStack.swift` завантажує її в окремий `NSInMemoryStoreType` для
-кожного тесту. У `MedicalCongress`, `Marketplace`, `University` і
+кожного тесту графа. Інтеграційні тести використовують тимчасові файли SQLite.
+У `MedicalCongress`, `Marketplace`, `University` і
 `TravelBooking` лежать власні `NSManagedObject` класи, невеликі графи,
 правила запису та сценарії. Схема й фікстури не входять до library target;
 у test target немає мережевого, repository чи domain-шару.
@@ -46,12 +47,25 @@ map → cancellation check → save за наявності змін → reset. 
 кооперативне й не перериває вже запущений SQLite save. Undo вимкнений,
 тимчасові Objective-C allocations обмежені autoreleasepool.
 
+Якщо скасувати операцію під час очікування в черзі, імпортер виявить це,
+коли надійде її черга. Він пропустить мапінг і поверне `CancellationError`.
+Для злиття змін імпортер використовує `NSMergePolicy.mergeByPropertyObjectTrump`.
+
 `read` відхиляє mutation через `CoreDataImportError.mutationDuringRead` і накопичує
 лише Swift values. `transaction` — одна атомарна мала операція, а не спосіб
 обробити необмежений набір даних. Окремі `write` та `read` не утворюють спільну
 транзакцію: між ними може завершитися інший import.
 
 ## Identity, lookup і пам'ять
+
+Пакет і тести компілюються в режимі Swift 6. Дескриптор ідентичності
+відповідає `Sendable` і зберігає два рядки та безпечний для передачі ключовий
+шлях. Дескриптор можна передавати між чергами. Сам об’єкт Core Data залишається
+на черзі свого контексту.
+
+`insert` перевіряє клас, який визначила модель, до реєстрації нового об’єкта.
+Якщо мапер перехопить `unexpectedEntityType`, попередні зміни в поточній
+порції залишаться в контексті й зайвий запис не з’явиться.
 
 Entity зі стабільною глобальною identity має обов'язковий атрибут, відповідний
 Core Data uniqueness constraint і `CoreDataEntityIdentity`. `existing(ids:)`

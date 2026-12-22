@@ -38,6 +38,10 @@
 | `replace(with:)` / `replaceUnordered(with:)` | Новий набір членів зв’язку без видалення Entity |
 | `reconcileOwned` / `deleteSurplusOwned` | Видалення зайвих owned children у **повному** snapshot |
 
+Якщо `insert` поверне помилку `unexpectedEntityType` і мапер її перехопить,
+цей виклик залишить контекст без змін. Щоб відкотити всю поточну порцію,
+передайте помилку імпортеру.
+
 `existing` і обидва `upsert` приймають `prefetching` для relationships, які mapper читатиме. Вони повертають lookup `[Id: Entity]`, що живе лише всередині поточної операції importer-а.
 
 ## 2. Мінімальний запис і читання
@@ -53,6 +57,14 @@ nonisolated extension ReservationTopicEntity {
     )
 }
 ```
+
+У Swift 6 компілятор виводить `Sendable` для ключового шляху в цьому прикладі.
+У замиканнях імпортера можна захопити `ReservationTopicEntity.identity`.
+Якщо передаєте ключовий шлях через допоміжну функцію, збережіть повний тип
+параметра. Для ID типу `Int64` це
+`ReferenceWritableKeyPath<ReservationTopicEntity, Int64> & Sendable`.
+Без `Sendable` можливе попередження компілятора. У режимі Swift 5 без
+`InferSendableFromCaptures` попередження можливе і для літерала.
 
 Коли `topicSnapshots: [TopicSnapshot]` уже підготовлено, використайте `importer`, створений від завантаженого persistent container:
 
