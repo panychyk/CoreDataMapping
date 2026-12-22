@@ -11,7 +11,7 @@ let package = Package(
         .library(name: "CoreDataMapping", targets: ["CoreDataMapping"])
     ],
     targets: [
-        .target(name: "CoreDataMapping", swiftSettings: [.swiftLanguageMode(.v6)]),
+        .target(name: "CoreDataMapping"),
         .testTarget(
             name: "CoreDataMappingTests",
             dependencies: ["CoreDataMapping"],
@@ -19,5 +19,5 @@ let package = Package(
             resources: [.copy("Resources/TestModel.momd")]
         )
     ],
-    swiftLanguageModes: [.v5]
+    swiftLanguageModes: [.v6]
 )

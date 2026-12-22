@@ -7,8 +7,8 @@ import Testing
 ///
 /// - `schemaRules`: every relationship has an inverse and the proper `Cascade`
 ///   or `Nullify` rule.
-/// - `identityLookup`: IDs are deduplicated, missing rows are omitted, and an
-///   invalid fetch chunk size throws.
+/// - `identityLookup`: a captured descriptor deduplicates IDs, omits missing
+///   rows, and rejects an invalid fetch chunk size.
 /// - `fullGraphSurvivesContextReset`: all entities and links remain available
 ///   after saving and resetting the read context.
 @MainActor
@@ -65,15 +65,16 @@ struct CongressModelAndImportTests {
     func identityLookup() async throws {
         let stack = try CongressTestStack()
         try await stack.load()
+        let identity = ResourceAsset.identity
         try await stack.importer.write([Int64(30), 31, 30], batchSize: 2) { ids, storage in
             let resources = try storage.upsert(
-                ids: ids, identifiedBy: ResourceAsset.identity, fetchChunkSize: 1
+                ids: ids, identifiedBy: identity, fetchChunkSize: 1
             )
             for id in ids { resources[id]?.title = "Resource \(id)" }
         }
         let found = try await stack.importer.read([Int64(31), 30, 99]) { ids, storage in
             let resources = try storage.existing(
-                ids: ids, identifiedBy: ResourceAsset.identity, fetchChunkSize: 1
+                ids: ids, identifiedBy: identity, fetchChunkSize: 1
             )
             return ids.compactMap { resources[$0]?.id }
         }

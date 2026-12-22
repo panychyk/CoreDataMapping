@@ -6,12 +6,18 @@ import CoreData
 /// Declare one on every entity with stable global persistence identity. The
 /// identity may come directly from the server or be computed at the mapper
 /// boundary, for example `appointmentId_userId` for an attendee.
-public nonisolated struct CoreDataEntityIdentity<Entity: NSManagedObject, Id: Hashable> {
+public nonisolated struct CoreDataEntityIdentity<Entity: NSManagedObject, Id: Hashable>: Sendable {
     public let entityName: String
     public let attributeName: String
-    public let keyPath: ReferenceWritableKeyPath<Entity, Id>
+    // Keep the original key path symbols for clients built before Swift 6 adoption.
+    @preconcurrency public let keyPath: ReferenceWritableKeyPath<Entity, Id> & Sendable
 
-    public init(entityName: String, attributeName: String, keyPath: ReferenceWritableKeyPath<Entity, Id>) {
+    @preconcurrency
+    public init(
+        entityName: String,
+        attributeName: String,
+        keyPath: ReferenceWritableKeyPath<Entity, Id> & Sendable
+    ) {
         self.entityName = entityName
         self.attributeName = attributeName
         self.keyPath = keyPath
