@@ -18,6 +18,11 @@ successive reopenings. It also checks a congress after cancellation of the
 second batch, a subsequent successful write, and another reopen. Each test uses
 its own SQLite file.
 
+`Integration/Suites/SQLiteConcurrencyTests.swift` queues overlapping order
+updates on one importer. An independent container observes the graph before
+each save or rollback. Reopening preserves the committed product and items
+and the other order's original items and payment.
+
 `Integration/Suites/SQLiteLoadTests.swift` creates and updates 10,000 and
 100,000 independent resources in temporary SQLite stores. Each pass checks
 the row count and every title in batches of 500. Write times exclude verification.
