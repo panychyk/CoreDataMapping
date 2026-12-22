@@ -21,6 +21,18 @@ its own SQLite file.
 `Integration/Suites/SQLiteLoadTests.swift` creates and updates 10,000 and
 100,000 independent resources in temporary SQLite stores. Each pass checks
 the row count and every title in batches of 500. Write times exclude verification.
+Each read and write batch starts with zero registered objects. For memory
+measurements, run each case in a fresh test process.
+
+```sh
+swift test -c release --filter tenThousandResources
+swift test -c release --filter hundredThousandResources
+```
+
+The logs show the process peak RSS in bytes after store setup and input
+allocation, then after each write. Peaks include the test runner and SQLite.
+The second peak also includes the first verification pass. Timings and RSS
+are observations, with no machine-specific pass thresholds.
 
 ## MedicalCongress
 
