@@ -9,6 +9,7 @@ import Testing
 ///
 /// - `writeAndReadDoNotInterleave`: a queued read sees every write batch.
 /// - `concurrentWritesDoNotInterleave`: a queued write waits for all first-call batches.
+/// - `cancelQueuedWrite`: cancellation skips the waiting mapper and permits retry.
 /// - `readPreservesBatchOrder`: read accumulates results in input ID order.
 /// - `transactionCommits`: a transaction persists results for a new context.
 /// - `transactionRollsBack`: failure rolls back changes without harming the next call.
@@ -117,6 +118,49 @@ struct CongressImporterContractTests {
         ])
         stack.resetViewContext()
         #expect(try stack.count(ResourceAsset.self) == 5)
+    }
+
+    @Test("Cancelling a queued write skips its mapper and allows a retry")
+    func cancelQueuedWrite() async throws {
+        let stack = try CongressTestStack()
+        try await stack.load()
+        let enqueued = DispatchSemaphore(value: 0)
+        let importer = CoreDataImporter(
+            context: stack.container.newBackgroundContext(),
+            onOperationEnqueued: { enqueued.signal() }
+        )
+        let gate = ControlledImportGate()
+        defer { gate.release() }
+        let first = Task {
+            try await importer.write([Int64(30)]) { ids, storage in
+                let resources = try storage.upsert(ids: ids, identifiedBy: ResourceAsset.identity)
+                resources[30]?.title = "First"
+                try gate.pauseAfterMapping()
+            }
+        }
+        try await gate.waitUntilMapped()
+        try #require(await waitForSignal(enqueued))
+
+        let queued = Task {
+            try await importer.write([Int64(31)]) { _, _ in
+                Issue.record("The cancelled mapper ran")
+            }
+        }
+        try #require(await waitForSignal(enqueued))
+        queued.cancel()
+        gate.release()
+        try await first.value
+        await #expect(throws: CancellationError.self) { try await queued.value }
+
+        try await importer.write([Int64(31)]) { ids, storage in
+            let resources = try storage.upsert(ids: ids, identifiedBy: ResourceAsset.identity)
+            resources[31]?.title = "Retry"
+        }
+        stack.resetViewContext()
+        let rows = try stack.fetch(ResourceAsset.self)
+        #expect(rows.count == 2)
+        #expect(rows.first { $0.id == 30 }?.title == "First")
+        #expect(rows.first { $0.id == 31 }?.title == "Retry")
     }
 
     @Test("Read results retain input order across batches and omit missing IDs")

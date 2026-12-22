@@ -46,7 +46,7 @@ and `ResourceAsset` have a uniqueness constraint on `id`. A child entity's
 | `CongressSharedRelationshipsTests` | Changing links to people, rooms, resources, and organizations without losing their other uses. |
 | `CongressOwnedLifecycleTests` | Reconciliation and cascade deletion of child rows without deleting shared entities. |
 | `CongressTransactionsTests` | Rollback of failed or cancelled batches, rollback after a Core Data save failure and successful retry, mutation rejection during read, and serialization of concurrent imports. |
-| `CongressImporterContractTests` | Serialization of multi-batch writes and reads after a second call is queued, read result order, transaction commit/rollback, and batch size limits. |
+| `CongressImporterContractTests` | Serialization of multi-batch calls, cancellation before a queued mapper runs, successful retry, read order, transaction commit/rollback, and batch size limits. |
 | `CongressControlledConcurrencyTests` | Barrier-controlled snapshots of one event observed through another context; overlapping writes to two events, rollback of the second, and successful retry. |
 | `CongressComplexTransitionsTests` | Multilevel snapshot reordering, repeated local IDs, and preserved identity; a late failure in the second batch, rollback, and retry. |
 | `CongressStorageContractsTests` | Repeated global IDs, deletion of owned children, relationship errors, and a caught insert mismatch that preserves only the intended changes. |
