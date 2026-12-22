@@ -14,6 +14,7 @@ import Testing
 /// - `wrongOrderedType`: the ordered bridge rejects an entity of the wrong type.
 /// - `unknownEntity`: insert rejects an entity missing from the model.
 /// - `wrongEntityClass`: insert rejects an entity and Swift-class mismatch.
+/// - `caughtInsertMismatch`: catching a failed insert preserves only valid changes.
 @MainActor
 @Suite("Medical congress · storage contracts")
 struct CongressStorageContractsTests {
@@ -201,5 +202,28 @@ struct CongressStorageContractsTests {
         }
 
         #expect(try stack.count(ResourceAsset.self) == 0)
+    }
+
+    @Test("Catching a type mismatch leaves only the intended insert in the batch")
+    func caughtInsertMismatch() async throws {
+        let stack = try CongressTestStack()
+        try await stack.load()
+        try await stack.importer.write([Int64(30)]) { ids, storage in
+            let resource = try storage.insert(ResourceAsset.self)
+            resource.id = ids[0]
+            resource.title = "Original"
+            #expect(throws: CoreDataStorageError.unexpectedEntityType(
+                entityName: "ResourceAsset", expectedType: "Appointment"
+            )) {
+                _ = try storage.insert(Appointment.self, entityName: "ResourceAsset")
+            }
+            #expect(storage.context.insertedObjects == [resource])
+            resource.title = "Committed"
+        }
+
+        stack.resetViewContext()
+        let saved = try stack.fetch(ResourceAsset.self)
+        #expect(saved.map(\.id) == [30])
+        #expect(saved.first?.title == "Committed")
     }
 }

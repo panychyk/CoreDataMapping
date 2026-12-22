@@ -49,7 +49,7 @@ and `ResourceAsset` have a uniqueness constraint on `id`. A child entity's
 | `CongressImporterContractTests` | Serialization of multi-batch writes and reads after a second call is queued, read result order, transaction commit/rollback, and batch size limits. |
 | `CongressControlledConcurrencyTests` | Barrier-controlled snapshots of one event observed through another context; overlapping writes to two events, rollback of the second, and successful retry. |
 | `CongressComplexTransitionsTests` | Multilevel snapshot reordering, repeated local IDs, and preserved identity; a late failure in the second batch, rollback, and retry. |
-| `CongressStorageContractsTests` | Direct storage contracts: repeated global IDs, deletion of owned children, and entity and relationship helper errors. |
+| `CongressStorageContractsTests` | Repeated global IDs, deletion of owned children, relationship errors, and a caught insert mismatch that preserves only the intended changes. |
 | `CongressFetchPerformanceTests` | Fetch counts during repeated imports stay constant as events (1 → 8) or sessions in one event (1 → 8) increase. |
 
 ## Marketplace

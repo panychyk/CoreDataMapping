@@ -66,15 +66,17 @@ public nonisolated struct CoreDataStorage {
         entityName: String? = nil
     ) throws -> Entity {
         let name = entityName ?? String(describing: type)
-        guard NSEntityDescription.entity(forEntityName: name, in: context) != nil else {
+        guard let description = NSEntityDescription.entity(forEntityName: name, in: context) else {
             throw CoreDataStorageError.unknownEntity(name)
         }
-        let object = NSEntityDescription.insertNewObject(forEntityName: name, into: context)
+        // Check the model-selected class before registering anything in the batch.
+        let object = NSManagedObject(entity: description, insertInto: nil)
         guard let entity = object as? Entity else {
             throw CoreDataStorageError.unexpectedEntityType(
                 entityName: name, expectedType: String(describing: type)
             )
         }
+        context.insert(entity)
         return entity
     }
 
