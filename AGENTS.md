@@ -2,8 +2,8 @@
 
 ## Scope
 
-- This Swift Package owns only `CoreDataEntityIdentity`, `CoreDataStorage`, and
-  `CoreDataImporter` in `Sources/CoreDataMapping/`.
+- This Swift Package owns only `CoreDataEntityIdentity`, `CoreDataStorage`,
+  `CoreDataImporter`, and `CoreDataImportStatistics` in `Sources/CoreDataMapping/`.
 - Keep `NSPersistentContainer`, store setup, model resources, migrations,
   concrete `NSManagedObject` subclasses, graph input values, and mapping rules in
   consuming applications. Storage-only fixtures under
@@ -19,7 +19,7 @@
 - Keep public helpers independent of any app schema or server DTO.
 - An importer owns one store-backed private-queue context. All managed-object
   access stays on that context queue; only `Sendable` values leave it.
-- `write` and `read` serialize whole calls. A failed or cancelled batch rolls
+- `write`, `writeReporting`, and `read` serialize whole calls. A failed or cancelled batch rolls
   back; previously saved batches remain committed.
 - Batch identity lookup happens before mapping relationships. Do not introduce
   fetches inside mapping loops.

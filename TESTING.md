@@ -23,15 +23,21 @@ updates on one importer. An independent container observes the graph before
 each save or rollback. Reopening preserves the committed product and items
 and the other order's original items and payment.
 
+`Integration/Suites/SQLiteImportStatisticsTests.swift` compares insert, update
+and delete counts, persisted resource values and coordinator fetch counts
+between `write` and `writeReporting` on separate SQLite stores.
+
 `Integration/Suites/SQLiteLoadTests.swift` creates and updates 10,000 and
-100,000 independent resources in temporary SQLite stores. Each pass checks
+100,000 independent resources in temporary SQLite stores with both write APIs. Each pass checks
 the row count and every title in batches of 500. Write times exclude verification.
 Each read and write batch starts with zero registered objects. For memory
 measurements, run each case in a fresh test process.
 
 ```sh
 swift test -c release --filter tenThousandResources
+swift test -c release --filter reportingTenThousand
 swift test -c release --filter hundredThousandResources
+swift test -c release --filter reportingHundredThousand
 ```
 
 The logs show the process peak RSS in bytes after store setup and input
@@ -63,6 +69,7 @@ and `ResourceAsset` have a uniqueness constraint on `id`. A child entity's
 | Suite | Scenario |
 |---|---|
 | `CongressModelAndImportTests` | Schema rules, batch identity lookup, and the first write of the full graph. |
+| `CongressImportStatisticsTests` | Saved object counts, repeated IDs, unchanged batches, cascades, shared resources, rollback, retry and context isolation. |
 | `CongressImportHistoryTests` | Sequential and repeated imports, isolated event updates, and history across multiple saves. |
 | `CongressSharedRelationshipsTests` | Changing links to people, rooms, resources, and organizations without losing their other uses. |
 | `CongressOwnedLifecycleTests` | Reconciliation and cascade deletion of child rows without deleting shared entities. |

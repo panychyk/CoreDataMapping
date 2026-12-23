@@ -12,7 +12,8 @@ container, networking, feature mappers і repositories визначає заст
 |---|---|
 | `CoreDataEntityIdentity` | Назва Entity, обов'язковий identity-атрибут, Swift key path |
 | `CoreDataStorage` | Batch lookup/upsert, створення Entity, membership і reconciliation owned children у межах одного context |
-| `CoreDataImporter` | Послідовні `write`, `read` і `transaction` на private context, bounded batches, save/rollback/reset |
+| `CoreDataImporter` | Послідовні `write`, `writeReporting`, `read` і `transaction` на private context, bounded batches, save/rollback/reset |
+| `CoreDataImportStatistics` | Незмінний підсумок одного виклику `writeReporting` |
 
 Пакет не декодує DTO й не обходить граф автоматично. Mapper явно встановлює scalar
 fields і relationships; він не викликає `save`, `rollback` або `reset`.
@@ -40,9 +41,9 @@ managed objects назовні чи в інший context; назовні пов
 DTO для `write` і результат `read`/`transaction` також мають бути `Sendable`.
 Пов'язані Entity у межах одного mapping call належать тому самому context.
 
-Один виклик `write` або `read` виконується в одному enqueued `context.perform` block:
+Один виклик `write`, `writeReporting` або `read` виконується в одному enqueued `context.perform` block:
 порції конкурентних викликів не перемішуються. У кожній порції порядок такий:
-map → cancellation check → save за наявності змін → reset. Помилка або скасування
+cancellation check → map → cancellation check → save за наявності змін → reset. Помилка або скасування
 до save відкочує поточну порцію; раніше збережені порції залишаються. Скасування
 кооперативне й не перериває вже запущений SQLite save. Undo вимкнений,
 тимчасові Objective-C allocations обмежені autoreleasepool.
@@ -55,6 +56,20 @@ map → cancellation check → save за наявності змін → reset. 
 лише Swift values. `transaction` — одна атомарна мала операція, а не спосіб
 обробити необмежений набір даних. Окремі `write` та `read` не утворюють спільну
 транзакцію: між ними може завершитися інший import.
+
+## Статистика імпорту
+
+`writeReporting` використовує той самий цикл порцій, що й `write`. Лише цей
+метод запускає монотонний годинник на черзі контексту й синхронно слухає
+`didSaveObjectIDsNotification` від цього контексту. Зі сповіщення залишаються
+тільки кількості ID. Спостерігач знімається при кожному виході з операції.
+Додаткових запитів до сховища немає.
+
+Після `reset` до підсумку входять усі вхідні значення завершеної порції,
+навіть якщо зміни були відсутні. Лічильники об’єктів охоплюють увесь граф,
+включно з каскадними видаленнями, про які повідомила Core Data. Оновлення
+одного об’єкта у двох збереженнях рахується двічі. Помилка перериває виклик
+без повернення часткового результату.
 
 ## Identity, lookup і пам'ять
 

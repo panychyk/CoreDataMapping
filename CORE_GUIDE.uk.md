@@ -21,9 +21,13 @@
 |---|---|---|
 | `CoreDataEntityIdentity<Entity, Id>` | Називає Entity, її єдиний атрибут identity та Swift key path до нього | Не конструює ID із вхідних значень і не створює constraint у моделі |
 | `CoreDataStorage` | У межах одного context пакетно знаходить/створює записи та допомагає узгодити relationships | Не декодує вхідні дані, не вибирає власника дитини й не викликає `save` |
-| `CoreDataImporter` | Виконує `write`, `read` і малі `transaction` на одному private context, серіалізує виклики | Не вирішує, який snapshot новіший і які root-записи видаляти |
+| `CoreDataImporter` | Виконує `write`, `writeReporting`, `read` і малі `transaction` на одному private context, серіалізує виклики | Не вирішує, який snapshot новіший і які root-записи видаляти |
+| `CoreDataImportStatistics` | Підсумок оброблених DTO і збережених змін | Не визначає правила мапінгу |
 
-Ці три частини містяться у двох файлах пакета: [CoreDataStorage.swift](Sources/CoreDataMapping/CoreDataStorage.swift) (включно з identity) та [CoreDataImporter.swift](Sources/CoreDataMapping/CoreDataImporter.swift). `CoreDataStack`, `.xcdatamodel`, вхідні snapshots і правила запису графа належать споживачу.
+Реалізація міститься у [CoreDataStorage.swift](Sources/CoreDataMapping/CoreDataStorage.swift)
+(включно з identity), [CoreDataImporter.swift](Sources/CoreDataMapping/CoreDataImporter.swift)
+та [CoreDataImportStatistics.swift](Sources/CoreDataMapping/CoreDataImportStatistics.swift).
+`CoreDataStack`, `.xcdatamodel`, вхідні snapshots і правила запису графа належать споживачу.
 
 **Контракт mapper-а:** він працює лише на черзі context, отриманого через importer, і не передає `NSManagedObject` назовні. Вхідне значення для `write` має бути `Sendable`; результат `read` або `transaction` також має бути `Sendable`. У mapper не викликайте `save`, `rollback` чи `reset`.
 
@@ -94,6 +98,28 @@ let names = try await importer.read(ids) { ids, storage in
 `write` зберігає й звільняє context після кожної порції roots (`batchSize`, типово 500). Помилка або скасування відкотить поточну порцію; раніше збережені порції залишаться. `read` іде тією самою чергою, не дозволяє mutations і повертає лише Swift-значення. `transaction` призначено для малої атомарної операції. `fetchChunkSize` у storage окремо обмежує розмір пошуку `IN`; це не розмір commit-порції.
 
 Для кількох операцій, які змінюють спільні записи, передавайте один importer. Після `write` окремий `read` бачить актуальний кеш; між цими викликами може завершитися інший імпорт, тому результат не є ізольованим знімком одного вхідного snapshot.
+
+### Статистика запису
+
+Для підсумку викличте `writeReporting` замість `write` з тим самим мапером.
+
+```swift
+let report = try await importer.writeReporting(topicSnapshots) { batch, storage in
+    _ = try storage.upsert(batch, id: \.id, identifiedBy: ReservationTopicEntity.identity) {
+        $0.name = $1.name
+    }
+}
+print(report.processed, report.total, report.completedBatches, report.duration)
+print(report.inserted, report.updated, report.deleted)
+```
+
+`total` включає повторні ID. `processed` та `completedBatches` враховують і
+порції без змін. Один DTO з тисячею дітей додає одиницю до `processed`.
+Якщо об’єкт створено в першій порції й змінено в другій, він додає по одиниці
+до `inserted` та `updated`. `deleted` включає каскадні видалення зі звіту
+Core Data. `duration` виключає очікування в черзі. Для порожнього масиву всі
+поля нульові. Помилка або скасування до збереження відкочує поточну порцію.
+Попередні збереження залишаються, а виклик передає початкову помилку.
 
 ## 3. Підготувати граф і вибрати операцію для зв’язку
 

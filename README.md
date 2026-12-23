@@ -6,7 +6,7 @@
 
 CoreDataMapping is a small Swift package for writing, reading, and reconciling
 connected Core Data graphs. It provides `CoreDataEntityIdentity`,
-`CoreDataStorage`, and `CoreDataImporter`.
+`CoreDataStorage`, `CoreDataImporter`, and `CoreDataImportStatistics`.
 
 The application owns the persistent container, Core Data model, managed-object
 subclasses, input values, and mapping rules. The package supplies reusable
@@ -16,6 +16,7 @@ persistence operations without depending on an application schema.
 
 - Batch lookup and upsert by a stable entity identity.
 - Serialized writes and reads on one private, store-backed context.
+- Optional import statistics for completed batches and saved graph changes.
 - Bounded root batches with save, rollback, and context reset.
 - Ordered and unordered relationship replacement that keeps shared rows.
 - Reconciliation and surplus deletion for children owned by a full snapshot.
@@ -119,6 +120,22 @@ queue. Input to `write` and results of `read` or `transaction` must be
 `Sendable`. Share an importer for operations that update overlapping graphs.
 The [architecture guide](ARCHITECTURE.md) describes the context and batch
 contracts in detail.
+
+### Import statistics
+
+Use `writeReporting` with the same mapper as `write` to get a
+`CoreDataImportStatistics` value after success.
+
+```swift
+let statistics = try await importer.writeReporting(snapshots, batchSize: 500) { batch, storage in
+    try mapper.write(batch, using: storage)
+}
+print(statistics.processed, statistics.inserted, statistics.duration)
+```
+
+One input can describe an entire graph. The report counts inputs separately
+from inserted, updated, and deleted objects across all saves. A failure throws
+the original error and leaves earlier commits intact.
 
 ## Testing
 

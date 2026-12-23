@@ -23,10 +23,12 @@ See [TESTING.md](TESTING.md) for scenarios and relationship rules.
 |---|---|---|
 | `CoreDataEntityIdentity<Entity, Id>` | Names an entity, its single identity attribute, and its Swift key path | Does not construct an ID from input values or create a model constraint |
 | `CoreDataStorage` | Finds or creates records in batches within one context and helps reconcile relationships | Does not decode input, choose a child's owner, or call `save` |
-| `CoreDataImporter` | Runs `write`, `read`, and small `transaction` operations on one private context, serializing calls | Does not choose the newer snapshot or decide which root records to delete |
+| `CoreDataImporter` | Runs `write`, `writeReporting`, `read`, and small `transaction` operations on one private context, serializing calls | Does not choose the newer snapshot or decide which root records to delete |
+| `CoreDataImportStatistics` | Summarizes processed inputs and saved changes | Does not define mapping rules |
 
-These components are in two package files: [CoreDataStorage.swift](Sources/CoreDataMapping/CoreDataStorage.swift)
-(including identity) and [CoreDataImporter.swift](Sources/CoreDataMapping/CoreDataImporter.swift).
+See [CoreDataStorage.swift](Sources/CoreDataMapping/CoreDataStorage.swift)
+(including identity), [CoreDataImporter.swift](Sources/CoreDataMapping/CoreDataImporter.swift)
+and [CoreDataImportStatistics.swift](Sources/CoreDataMapping/CoreDataImportStatistics.swift).
 The consumer owns `CoreDataStack`, `.xcdatamodel`, input snapshots, and graph
 mapping rules.
 
@@ -115,6 +117,28 @@ Storage's `fetchChunkSize` separately limits an `IN` lookup, not commit size.
 Use one importer for operations that change shared records. A separate `read`
 after `write` sees current persisted state, but another import may finish
 between the calls, so the result is not an isolated view of one input snapshot.
+
+### Write statistics
+
+To get a summary, replace `write` with `writeReporting` and keep the same mapper.
+
+```swift
+let report = try await importer.writeReporting(topicSnapshots) { batch, storage in
+    _ = try storage.upsert(batch, id: \.id, identifiedBy: ReservationTopicEntity.identity) {
+        $0.name = $1.name
+    }
+}
+print(report.processed, report.total, report.completedBatches, report.duration)
+print(report.inserted, report.updated, report.deleted)
+```
+
+`total` includes duplicate IDs. `processed` and `completedBatches` include
+batches with no changes. One input with a thousand children adds one to
+`processed`. An object inserted in the first batch and changed in the next
+adds one to both `inserted` and `updated`. `deleted` includes cascades reported
+by Core Data. `duration` excludes queue wait. Empty input returns zero for
+every field. Failure or cancellation before save rolls back the current batch,
+preserves earlier commits and propagates the original error.
 
 ## 3. Prepare the graph and choose relationship operations
 

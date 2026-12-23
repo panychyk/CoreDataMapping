@@ -13,7 +13,8 @@ feature mappers, and repositories.
 |---|---|
 | `CoreDataEntityIdentity` | Entity name, required identity attribute, and Swift key path |
 | `CoreDataStorage` | Batch lookup/upsert, entity creation, membership changes, and reconciliation of owned children within one context |
-| `CoreDataImporter` | Serialized `write`, `read`, and `transaction` on a private context, bounded batches, save/rollback/reset |
+| `CoreDataImporter` | Serialized `write`, `writeReporting`, `read`, and `transaction` on a private context, bounded batches, save/rollback/reset |
+| `CoreDataImportStatistics` | Immutable summary of one `writeReporting` call |
 
 The package does not decode DTOs or traverse a graph automatically. The mapper
 sets scalar fields and relationships explicitly; it does not call `save`,
@@ -42,9 +43,9 @@ of a mapper closure or into another context; return only `Sendable` values.
 The DTOs passed to `write` and the results of `read`/`transaction` must also be
 `Sendable`. Related entities in one mapping call belong to the same context.
 
-Each `write` or `read` call runs in one enqueued `context.perform` block, so
+Each `write`, `writeReporting` or `read` call runs in one enqueued `context.perform` block, so
 batches from concurrent calls do not interleave. Each batch follows this order:
-map → cancellation check → save if changed → reset. Failure or cancellation
+cancellation check → map → cancellation check → save if changed → reset. Failure or cancellation
 before save rolls back the current batch; earlier saved batches remain committed.
 Cancellation is cooperative and does not interrupt an SQLite save already in
 progress. Undo is disabled, and autorelease pools limit temporary Objective-C
@@ -58,6 +59,18 @@ The importer uses `NSMergePolicy.mergeByPropertyObjectTrump` on its context.
 accumulates only Swift values. `transaction` is one small atomic operation, not a
 way to process an unbounded dataset. Separate `write` and `read` calls do not
 form a shared transaction: another import can finish between them.
+
+## Import statistics
+
+`writeReporting` uses the same batch loop as `write`. Only reporting starts a
+monotonic clock on the context queue and synchronously observes
+`didSaveObjectIDsNotification` from that context. Only ID counts survive the
+notification. The observer is removed on every exit. Reporting adds no fetches.
+
+After reset each completed batch contributes all its inputs, even if it
+needed no save. Object counts cover the entire graph, including cascade
+deletions reported by Core Data. Updating one object in two saves counts
+twice. A failure throws without returning a partial result.
 
 ## Identity, lookup, and memory
 

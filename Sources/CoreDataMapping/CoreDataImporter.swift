@@ -53,10 +53,62 @@ public nonisolated final class CoreDataImporter: @unchecked Sendable {
         batchSize: Int = CoreDataImporter.defaultBatchSize,
         map: @escaping @Sendable ([DTO], CoreDataStorage) throws -> Void
     ) async throws {
-        let _: [Void] = try await process(dtos, batchSize: batchSize) { batch, storage in
-            try map(batch, storage)
-            return []
+        try Self.validate(batchSize: batchSize)
+        try await perform { context, cancellation in
+            try Self.process(dtos, batchSize: batchSize, context: context,
+                             cancellation: cancellation, map: map)
         }
+    }
+
+    /// Writes with the same batching and rollback rules as `write`. Returns
+    /// statistics only if the entire call succeeds.
+    public func writeReporting<DTO: Sendable>(
+        _ dtos: [DTO],
+        batchSize: Int = CoreDataImporter.defaultBatchSize,
+        map: @escaping @Sendable ([DTO], CoreDataStorage) throws -> Void
+    ) async throws -> CoreDataImportStatistics {
+        try Self.validate(batchSize: batchSize)
+        return try await perform { context, cancellation in
+            let start = ContinuousClock.now
+            let changes = OSAllocatedUnfairLock(initialState: SavedChanges())
+            // Delivery is synchronous. Only counts survive the notification.
+            let observer = NotificationCenter.default.addObserver(
+                forName: NSManagedObjectContext.didSaveObjectIDsNotification,
+                object: context, queue: nil
+            ) { notification in
+                let info = notification.userInfo
+                let inserted = (info?[NSInsertedObjectIDsKey] as? NSSet)?.count ?? 0
+                let updated = (info?[NSUpdatedObjectIDsKey] as? NSSet)?.count ?? 0
+                let deleted = (info?[NSDeletedObjectIDsKey] as? NSSet)?.count ?? 0
+                changes.withLock {
+                    $0.inserted += inserted
+                    $0.updated += updated
+                    $0.deleted += deleted
+                }
+            }
+            defer { NotificationCenter.default.removeObserver(observer) }
+
+            var processed = 0
+            var batches = 0
+            var duration = Duration.zero
+            try Self.process(dtos, batchSize: batchSize, context: context,
+                             cancellation: cancellation, map: map) { count in
+                processed += count
+                batches += 1
+                duration = start.duration(to: .now)
+            }
+            let saved = changes.withLock { $0 }
+            return CoreDataImportStatistics(
+                total: dtos.count, processed: processed, inserted: saved.inserted,
+                updated: saved.updated, deleted: saved.deleted,
+                completedBatches: batches, duration: duration)
+        }
+    }
+
+    private struct SavedChanges {
+        var inserted = 0
+        var updated = 0
+        var deleted = 0
     }
 
     /// Reads bounded batches on the same queue as writes. Call after `write` to
@@ -67,39 +119,47 @@ public nonisolated final class CoreDataImporter: @unchecked Sendable {
         batchSize: Int = CoreDataImporter.defaultBatchSize,
         map: @escaping @Sendable ([Input], CoreDataStorage) throws -> [Value]
     ) async throws -> [Value] {
-        try await process(inputs, batchSize: batchSize) { batch, storage in
-            let values = try map(batch, storage)
-            guard !storage.context.hasChanges else {
-                throw CoreDataImportError.mutationDuringRead
+        try Self.validate(batchSize: batchSize)
+        return try await perform { context, cancellation in
+            var result: [Value] = []
+            try Self.process(inputs, batchSize: batchSize, context: context,
+                             cancellation: cancellation) { batch, storage in
+                let values = try map(batch, storage)
+                guard !storage.context.hasChanges else {
+                    throw CoreDataImportError.mutationDuringRead
+                }
+                result.append(contentsOf: values)
             }
-            return values
+            return result
         }
     }
 
-    private func process<DTO: Sendable, Value: Sendable>(
-        _ dtos: [DTO],
-        batchSize: Int = CoreDataImporter.defaultBatchSize,
-        map: @escaping @Sendable ([DTO], CoreDataStorage) throws -> [Value]
-    ) async throws -> [Value] {
+    private static func validate(batchSize: Int) throws {
         guard batchSize > 0 else {
             throw CoreDataImportError.invalidBatchSize(batchSize)
         }
-        return try await perform { context, cancellation in
-            var result: [Value] = []
-            for start in stride(from: 0, to: dtos.count, by: batchSize) {
-                try autoreleasepool {
-                    try Self.checkCancellation(cancellation)
-                    let end = start + min(batchSize, dtos.count - start)
-                    let values = try map(Array(dtos[start..<end]), CoreDataStorage(context: context))
-                    try Self.checkCancellation(cancellation)
-                    if context.hasChanges {
-                        try context.save()
-                    }
-                    result.append(contentsOf: values)
-                    context.reset()
+    }
+
+    private static func process<DTO: Sendable>(
+        _ dtos: [DTO],
+        batchSize: Int,
+        context: NSManagedObjectContext,
+        cancellation: OSAllocatedUnfairLock<Bool>,
+        map: ([DTO], CoreDataStorage) throws -> Void,
+        didComplete: (Int) -> Void = { _ in }
+    ) throws {
+        for start in stride(from: 0, to: dtos.count, by: batchSize) {
+            try autoreleasepool {
+                try checkCancellation(cancellation)
+                let end = start + min(batchSize, dtos.count - start)
+                try map(Array(dtos[start..<end]), CoreDataStorage(context: context))
+                try checkCancellation(cancellation)
+                if context.hasChanges {
+                    try context.save()
                 }
+                context.reset()
+                didComplete(end - start)
             }
-            return result
         }
     }
 
