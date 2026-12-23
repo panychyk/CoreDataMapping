@@ -40,13 +40,14 @@ or create a persistent store.
 
 An `NSManagedObject` stays on its context queue. Do not pass managed objects out
 of a mapper closure or into another context; return only `Sendable` values.
-The DTOs passed to `write` and the results of `read`/`transaction` must also be
-`Sendable`. Related entities in one mapping call belong to the same context.
+Inputs to `write` and `writeReporting` and results of `read` and `transaction`
+must also be `Sendable`. Related entities in one mapping call belong to the same context.
 
-Each `write`, `writeReporting` or `read` call runs in one enqueued `context.perform` block, so
-batches from concurrent calls do not interleave. Each batch follows this order:
-cancellation check → map → cancellation check → save if changed → reset. Failure or cancellation
-before save rolls back the current batch; earlier saved batches remain committed.
+Each `write`, `writeReporting`, or `read` call runs in one `context.perform`
+block. Batches from concurrent calls do not interleave. The importer checks
+for cancellation before and after mapping, saves if needed, then resets the
+context. Failure or cancellation before save rolls back the current batch.
+Earlier saved batches remain committed.
 Cancellation is cooperative and does not interrupt an SQLite save already in
 progress. Undo is disabled, and autorelease pools limit temporary Objective-C
 allocations.

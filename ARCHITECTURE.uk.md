@@ -38,7 +38,7 @@ fields і relationships; він не викликає `save`, `rollback` або 
 
 `NSManagedObject` залишається на черзі свого context. У mapper closure не передавайте
 managed objects назовні чи в інший context; назовні повертайте `Sendable` значення.
-DTO для `write` і результат `read`/`transaction` також мають бути `Sendable`.
+DTO для `write` та `writeReporting` і результат `read`/`transaction` також мають бути `Sendable`.
 Пов'язані Entity у межах одного mapping call належать тому самому context.
 
 Один виклик `write`, `writeReporting` або `read` виконується в одному enqueued `context.perform` block:

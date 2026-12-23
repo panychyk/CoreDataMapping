@@ -34,11 +34,14 @@ covers key path annotations for client code.
 
 ## Installation
 
+The reporting APIs require version 1.1.0 or later. Existing `write`, `read`,
+and `transaction` calls need no changes. See the [changelog](CHANGELOG.md).
+
 Add CoreDataMapping to the dependencies in `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/panychyk/CoreDataMapping", from: "1.0.0")
+    .package(url: "https://github.com/panychyk/CoreDataMapping", from: "1.1.0")
 ]
 ```
 
@@ -54,7 +57,7 @@ Then add the product to your target:
 ```
 
 In Xcode, choose **File → Add Package Dependencies…** and enter
-`https://github.com/panychyk/CoreDataMapping`, then select version `1.0.0` or
+`https://github.com/panychyk/CoreDataMapping`, then select version `1.1.0` or
 later.
 
 ## Quick start

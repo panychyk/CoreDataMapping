@@ -19,8 +19,8 @@
 - Keep public helpers independent of any app schema or server DTO.
 - An importer owns one store-backed private-queue context. All managed-object
   access stays on that context queue; only `Sendable` values leave it.
-- `write`, `writeReporting`, and `read` serialize whole calls. A failed or cancelled batch rolls
-  back; previously saved batches remain committed.
+- `write`, `writeReporting`, and `read` serialize whole calls. A failed or
+  cancelled batch rolls back. Previously saved batches remain committed.
 - Batch identity lookup happens before mapping relationships. Do not introduce
   fetches inside mapping loops.
 - `replace` changes membership without deleting shared Entity rows. Reconcile
