@@ -59,6 +59,46 @@ cancellation check → map → cancellation check → save за наявност
 
 ## Статистика імпорту
 
+Щоб отримати підсумок, замініть `write` на `writeReporting` і залиште той самий
+мапер. Імпортер повертає значення `CoreDataImportStatistics`. Застосунок сам
+вирішує, чи показати підсумок користувачу, зберегти його або записати в лог.
+
+```swift
+let report = try await importer.writeReporting(snapshots) { batch, storage in
+    try mapper.write(batch, using: storage)
+}
+print(report.inserted, report.updated, report.deleted, report.duration)
+```
+
+Якщо потрібен також прогрес, використайте наступний виклик замість попереднього.
+Тут `onProgress` — замикання типу `@Sendable (Double) -> Void`, яке надає застосунок.
+
+```swift
+let report = try await importer.writeReporting(
+    snapshots,
+    batchSize: 2,
+    progress: { current in onProgress(current.fractionCompleted) }
+) { batch, storage in
+    try mapper.write(batch, using: storage)
+}
+print(report.processed, report.total, report.completedBatches)
+```
+
+Для п’яти DTO в порціях по два обробник отримає три повідомлення — 40%, 80%
+і 100%. `fractionCompleted` дорівнює частці `processed` від `total`. Кожен DTO
+рахується один раз, навіть якщо його ID повторюється або він містить цілий граф.
+Для порожнього масиву лічильники й тривалість нульові, `fractionCompleted`
+дорівнює 1, а обробник не викликається.
+
+Обробник виконується синхронно на черзі імпортера. Швидко повертайте керування,
+оновлюйте UI на `MainActor` і не чекайте всередині обробника завершення іншої
+операції цього імпортера. У `duration` входить час попередніх викликів обробника.
+Очікування в черзі та поточний виклик обробника не враховуються. Якщо порція
+завершилася помилкою або її скасовано, повідомлення про неї не буде.
+Попередні знімки й збережені дані залишаються дійсними.
+
+### Як імпортер рахує зміни
+
 `writeReporting` використовує той самий цикл порцій, що й `write`. Лише цей
 метод запускає монотонний годинник на черзі контексту й синхронно слухає
 `didSaveObjectIDsNotification` від цього контексту. Зі сповіщення залишаються

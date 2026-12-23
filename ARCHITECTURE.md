@@ -63,6 +63,44 @@ form a shared transaction: another import can finish between them.
 
 ## Import statistics
 
+For a final summary, replace `write` with `writeReporting` and keep your
+existing mapper. The importer returns a `CoreDataImportStatistics` value.
+The application decides whether to display, store, or log it.
+
+```swift
+let report = try await importer.writeReporting(snapshots) { batch, storage in
+    try mapper.write(batch, using: storage)
+}
+print(report.inserted, report.updated, report.deleted, report.duration)
+```
+
+For progress as well, use the following call instead. Here `onProgress` is
+an application-provided `@Sendable (Double) -> Void` closure.
+
+```swift
+let report = try await importer.writeReporting(
+    snapshots,
+    batchSize: 2,
+    progress: { current in onProgress(current.fractionCompleted) }
+) { batch, storage in
+    try mapper.write(batch, using: storage)
+}
+print(report.processed, report.total, report.completedBatches)
+```
+
+Five inputs in batches of two produce three callbacks at 40%, 80%, and 100%.
+`fractionCompleted` divides `processed` by `total`. Each input DTO counts once,
+even with a repeated ID or a graph of many children. Empty input returns
+zero counts, zero duration, and a fraction of 1 without a callback.
+
+The handler runs synchronously on the importer queue. Return promptly, send
+UI updates to `MainActor`, and never wait for another call on this importer
+inside the handler. `duration` includes earlier callbacks and excludes queue
+wait and the current callback. A failed or cancelled batch emits no progress.
+Earlier snapshots and commits remain valid.
+
+### How changes are counted
+
 `writeReporting` uses the same batch loop as `write`. Only reporting starts a
 monotonic clock on the context queue and synchronously observes
 `didSaveObjectIDsNotification` from that context. Only ID counts survive the
