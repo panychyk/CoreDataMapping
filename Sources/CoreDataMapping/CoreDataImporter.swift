@@ -55,8 +55,9 @@ public nonisolated final class CoreDataImporter: @unchecked Sendable {
     ) async throws {
         try Self.validate(batchSize: batchSize)
         try await perform { context, cancellation in
-            try Self.process(dtos, batchSize: batchSize, context: context,
-                             cancellation: cancellation, map: map)
+            try Self.process(
+                dtos, batchSize: batchSize, context: context, cancellation: cancellation, map: map
+            )
         }
     }
 
@@ -84,6 +85,46 @@ public nonisolated final class CoreDataImporter: @unchecked Sendable {
         try await reportingWrite(dtos, batchSize: batchSize, progress: progress, map: map)
     }
 
+    /// Reads bounded batches on the same queue as writes. Call after `write` to
+    /// project the final graph, including shared objects changed by later batches.
+    /// Managed objects are reset after each batch; returned values accumulate.
+    public func read<Input: Sendable, Value: Sendable>(
+        _ inputs: [Input],
+        batchSize: Int = CoreDataImporter.defaultBatchSize,
+        map: @escaping @Sendable ([Input], CoreDataStorage) throws -> [Value]
+    ) async throws -> [Value] {
+        try Self.validate(batchSize: batchSize)
+        return try await perform { context, cancellation in
+            var result: [Value] = []
+            try Self.process(
+                inputs, batchSize: batchSize, context: context, cancellation: cancellation
+            ) { batch, storage in
+                let values = try map(batch, storage)
+                guard !storage.context.hasChanges else {
+                    throw CoreDataImportError.mutationDuringRead
+                }
+                return values
+            } didComplete: { _, values in
+                result.append(contentsOf: values)
+            }
+            return result
+        }
+    }
+
+    /// One atomic operation for small writes and reads.
+    public func transaction<Value: Sendable>(
+        _ operation: @escaping @Sendable (NSManagedObjectContext) throws -> Value
+    ) async throws -> Value {
+        try await perform { context, cancellation in
+            let value = try operation(context)
+            try Self.checkCancellation(cancellation)
+            if context.hasChanges {
+                try context.save()
+            }
+            return value
+        }
+    }
+
     private func reportingWrite<DTO: Sendable>(
         _ dtos: [DTO],
         batchSize: Int,
@@ -101,7 +142,7 @@ public nonisolated final class CoreDataImporter: @unchecked Sendable {
             var latest = CoreDataImportStatistics.empty
             try Self.process(
                 dtos, batchSize: batchSize, context: context, cancellation: cancellation, map: map
-            ) { count in
+            ) { count, _ in
                 let saved = changes.withLock { $0 }
                 latest = CoreDataImportStatistics(
                     total: dtos.count, processed: latest.processed + count,
@@ -140,69 +181,32 @@ public nonisolated final class CoreDataImporter: @unchecked Sendable {
         }
     }
 
-    /// Reads bounded batches on the same queue as writes. Call after `write` to
-    /// project the final graph, including shared objects changed by later batches.
-    /// Managed objects are reset after each batch; returned values accumulate.
-    public func read<Input: Sendable, Value: Sendable>(
-        _ inputs: [Input],
-        batchSize: Int = CoreDataImporter.defaultBatchSize,
-        map: @escaping @Sendable ([Input], CoreDataStorage) throws -> [Value]
-    ) async throws -> [Value] {
-        try Self.validate(batchSize: batchSize)
-        return try await perform { context, cancellation in
-            var result: [Value] = []
-            try Self.process(inputs, batchSize: batchSize, context: context,
-                             cancellation: cancellation) { batch, storage in
-                let values = try map(batch, storage)
-                guard !storage.context.hasChanges else {
-                    throw CoreDataImportError.mutationDuringRead
-                }
-                result.append(contentsOf: values)
-            }
-            return result
-        }
-    }
-
     private static func validate(batchSize: Int) throws {
         guard batchSize > 0 else {
             throw CoreDataImportError.invalidBatchSize(batchSize)
         }
     }
 
-    private static func process<DTO: Sendable>(
+    private static func process<DTO: Sendable, BatchResult: Sendable>(
         _ dtos: [DTO],
         batchSize: Int,
         context: NSManagedObjectContext,
         cancellation: OSAllocatedUnfairLock<Bool>,
-        map: ([DTO], CoreDataStorage) throws -> Void,
-        didComplete: (Int) -> Void = { _ in }
+        map: ([DTO], CoreDataStorage) throws -> BatchResult,
+        didComplete: (Int, BatchResult) -> Void = { _, _ in }
     ) throws {
         for start in stride(from: 0, to: dtos.count, by: batchSize) {
             try autoreleasepool {
                 try checkCancellation(cancellation)
                 let end = start + min(batchSize, dtos.count - start)
-                try map(Array(dtos[start..<end]), CoreDataStorage(context: context))
+                let result = try map(Array(dtos[start..<end]), CoreDataStorage(context: context))
                 try checkCancellation(cancellation)
                 if context.hasChanges {
                     try context.save()
                 }
                 context.reset()
-                didComplete(end - start)
+                didComplete(end - start, result)
             }
-        }
-    }
-
-    /// One atomic operation for small writes and reads.
-    public func transaction<Value: Sendable>(
-        _ operation: @escaping @Sendable (NSManagedObjectContext) throws -> Value
-    ) async throws -> Value {
-        try await perform { context, cancellation in
-            let value = try operation(context)
-            try Self.checkCancellation(cancellation)
-            if context.hasChanges {
-                try context.save()
-            }
-            return value
         }
     }
 
