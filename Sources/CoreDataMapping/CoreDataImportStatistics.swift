@@ -15,4 +15,13 @@ public nonisolated struct CoreDataImportStatistics: Sendable {
     public let completedBatches: Int
     /// Elapsed time on the importer queue through the most recent batch reset.
     public let duration: Duration
+
+    /// Fraction of input values processed. Empty input is complete.
+    public var fractionCompleted: Double {
+        total == 0 ? 1 : Double(processed) / Double(total)
+    }
+
+    static let empty = CoreDataImportStatistics(
+        total: 0, processed: 0, inserted: 0, updated: 0, deleted: 0,
+        completedBatches: 0, duration: .zero)
 }

@@ -67,41 +67,49 @@ public nonisolated final class CoreDataImporter: @unchecked Sendable {
         batchSize: Int = CoreDataImporter.defaultBatchSize,
         map: @escaping @Sendable ([DTO], CoreDataStorage) throws -> Void
     ) async throws -> CoreDataImportStatistics {
+        try await reportingWrite(dtos, batchSize: batchSize, progress: nil, map: map)
+    }
+
+    /// Calls `progress` synchronously on the importer queue after each completed
+    /// batch, including unchanged batches. Return promptly and never wait for
+    /// another operation on this importer. Empty input emits no progress.
+    /// On success the final snapshot is also the return value. Earlier
+    /// snapshots remain valid if a later batch fails or is cancelled.
+    public func writeReporting<DTO: Sendable>(
+        _ dtos: [DTO],
+        batchSize: Int = CoreDataImporter.defaultBatchSize,
+        progress: @escaping @Sendable (CoreDataImportStatistics) -> Void,
+        map: @escaping @Sendable ([DTO], CoreDataStorage) throws -> Void
+    ) async throws -> CoreDataImportStatistics {
+        try await reportingWrite(dtos, batchSize: batchSize, progress: progress, map: map)
+    }
+
+    private func reportingWrite<DTO: Sendable>(
+        _ dtos: [DTO],
+        batchSize: Int,
+        progress: (@Sendable (CoreDataImportStatistics) -> Void)?,
+        map: @escaping @Sendable ([DTO], CoreDataStorage) throws -> Void
+    ) async throws -> CoreDataImportStatistics {
         try Self.validate(batchSize: batchSize)
         return try await perform { context, cancellation in
+            guard !dtos.isEmpty else { return .empty }
             let start = ContinuousClock.now
             let changes = OSAllocatedUnfairLock(initialState: SavedChanges())
-            // Delivery is synchronous. Only counts survive the notification.
-            let observer = NotificationCenter.default.addObserver(
-                forName: NSManagedObjectContext.didSaveObjectIDsNotification,
-                object: context, queue: nil
-            ) { notification in
-                let info = notification.userInfo
-                let inserted = (info?[NSInsertedObjectIDsKey] as? NSSet)?.count ?? 0
-                let updated = (info?[NSUpdatedObjectIDsKey] as? NSSet)?.count ?? 0
-                let deleted = (info?[NSDeletedObjectIDsKey] as? NSSet)?.count ?? 0
-                changes.withLock {
-                    $0.inserted += inserted
-                    $0.updated += updated
-                    $0.deleted += deleted
-                }
-            }
+            let observer = Self.observeSaves(in: context, changes: changes)
             defer { NotificationCenter.default.removeObserver(observer) }
 
-            var processed = 0
-            var batches = 0
-            var duration = Duration.zero
-            try Self.process(dtos, batchSize: batchSize, context: context,
-                             cancellation: cancellation, map: map) { count in
-                processed += count
-                batches += 1
-                duration = start.duration(to: .now)
+            var latest = CoreDataImportStatistics.empty
+            try Self.process(
+                dtos, batchSize: batchSize, context: context, cancellation: cancellation, map: map
+            ) { count in
+                let saved = changes.withLock { $0 }
+                latest = CoreDataImportStatistics(
+                    total: dtos.count, processed: latest.processed + count,
+                    inserted: saved.inserted, updated: saved.updated, deleted: saved.deleted,
+                    completedBatches: latest.completedBatches + 1, duration: start.duration(to: .now))
+                progress?(latest)
             }
-            let saved = changes.withLock { $0 }
-            return CoreDataImportStatistics(
-                total: dtos.count, processed: processed, inserted: saved.inserted,
-                updated: saved.updated, deleted: saved.deleted,
-                completedBatches: batches, duration: duration)
+            return latest
         }
     }
 
@@ -109,6 +117,27 @@ public nonisolated final class CoreDataImporter: @unchecked Sendable {
         var inserted = 0
         var updated = 0
         var deleted = 0
+    }
+
+    private static func observeSaves(
+        in context: NSManagedObjectContext,
+        changes: OSAllocatedUnfairLock<SavedChanges>
+    ) -> NSObjectProtocol {
+        // Synchronous delivery makes counts available before save() returns.
+        NotificationCenter.default.addObserver(
+            forName: NSManagedObjectContext.didSaveObjectIDsNotification,
+            object: context, queue: nil
+        ) { notification in
+            let info = notification.userInfo
+            let inserted = (info?[NSInsertedObjectIDsKey] as? NSSet)?.count ?? 0
+            let updated = (info?[NSUpdatedObjectIDsKey] as? NSSet)?.count ?? 0
+            let deleted = (info?[NSDeletedObjectIDsKey] as? NSSet)?.count ?? 0
+            changes.withLock {
+                $0.inserted += inserted
+                $0.updated += updated
+                $0.deleted += deleted
+            }
+        }
     }
 
     /// Reads bounded batches on the same queue as writes. Call after `write` to

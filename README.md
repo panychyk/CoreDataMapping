@@ -16,7 +16,7 @@ persistence operations without depending on an application schema.
 
 - Batch lookup and upsert by a stable entity identity.
 - Serialized writes and reads on one private, store-backed context.
-- Optional import statistics for completed batches and saved graph changes.
+- Optional import statistics and per-batch progress for saved graph changes.
 - Bounded root batches with save, rollback, and context reset.
 - Ordered and unordered relationship replacement that keeps shared rows.
 - Reconciliation and surplus deletion for children owned by a full snapshot.
@@ -121,7 +121,7 @@ queue. Input to `write` and results of `read` or `transaction` must be
 The [architecture guide](ARCHITECTURE.md) describes the context and batch
 contracts in detail.
 
-### Import statistics
+### Import statistics and progress
 
 Use `writeReporting` with the same mapper as `write` to get a
 `CoreDataImportStatistics` value after success.
@@ -136,6 +136,22 @@ print(statistics.processed, statistics.inserted, statistics.duration)
 One input can describe an entire graph. The report counts inputs separately
 from inserted, updated, and deleted objects across all saves. A failure throws
 the original error and leaves earlier commits intact.
+
+For cumulative progress, add a `progress` closure before the mapper.
+
+```swift
+let result = try await importer.writeReporting(snapshots, batchSize: 500, progress: { current in
+    print(current.processed, current.total, current.fractionCompleted)
+}) { batch, storage in
+    try mapper.write(batch, using: storage)
+}
+print(result.duration)
+```
+
+The callback runs synchronously on the importer queue after each completed
+batch. Keep it short and send UI work to `MainActor`. Empty input returns
+`fractionCompleted == 1` without a callback. See the [guide](CORE_GUIDE.md#write-statistics)
+for timing and failure behavior.
 
 ## Testing
 

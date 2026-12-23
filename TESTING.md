@@ -70,6 +70,7 @@ and `ResourceAsset` have a uniqueness constraint on `id`. A child entity's
 |---|---|
 | `CongressModelAndImportTests` | Schema rules, batch identity lookup, and the first write of the full graph. |
 | `CongressImportStatisticsTests` | Saved object counts, repeated IDs, unchanged batches, cascades, shared resources, rollback, retry and context isolation. |
+| `CongressImportProgressTests` | Ordered cumulative snapshots, empty and unchanged input, mixed changes, final duration, failure, queued cancellation and serialized progress. |
 | `CongressImportHistoryTests` | Sequential and repeated imports, isolated event updates, and history across multiple saves. |
 | `CongressSharedRelationshipsTests` | Changing links to people, rooms, resources, and organizations without losing their other uses. |
 | `CongressOwnedLifecycleTests` | Reconciliation and cascade deletion of child rows without deleting shared entities. |

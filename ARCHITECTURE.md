@@ -72,6 +72,12 @@ needed no save. Object counts cover the entire graph, including cascade
 deletions reported by Core Data. Updating one object in two saves counts
 twice. A failure throws without returning a partial result.
 
+Both `writeReporting` overloads share one accumulator per call. After each
+reset the importer synchronously delivers an immutable snapshot to the
+optional progress handler outside the counter lock. It retains only the last
+snapshot and returns it without sampling the clock again. Empty input skips
+observation and emits no progress.
+
 ## Identity, lookup, and memory
 
 The package and tests compile in Swift 6 language mode. The `Sendable`

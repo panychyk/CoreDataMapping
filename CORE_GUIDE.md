@@ -136,9 +136,35 @@ print(report.inserted, report.updated, report.deleted)
 batches with no changes. One input with a thousand children adds one to
 `processed`. An object inserted in the first batch and changed in the next
 adds one to both `inserted` and `updated`. `deleted` includes cascades reported
-by Core Data. `duration` excludes queue wait. Empty input returns zero for
-every field. Failure or cancellation before save rolls back the current batch,
+by Core Data. `duration` excludes queue wait. Empty input returns zero counts and
+zero duration. Failure or cancellation before save rolls back the current batch,
 preserves earlier commits and propagates the original error.
+
+### Progress after each batch
+
+Add `progress` to the same call to receive cumulative snapshots.
+
+```swift
+let result = try await importer.writeReporting(topicSnapshots, batchSize: 2, progress: { current in
+    print(current.processed, current.total, current.fractionCompleted)
+}) { batch, storage in
+    _ = try storage.upsert(batch, id: \.id, identifiedBy: ReservationTopicEntity.identity) {
+        $0.name = $1.name
+    }
+}
+print(result.duration)
+```
+
+Five inputs produce 2/5, 4/5 and 5/5. `fractionCompleted` is `processed / total`
+or 1 for empty input, which emits no callbacks. Each completed batch produces
+one snapshot even without changes. The final snapshot is delivered once and
+returned with the same duration. An unfinished batch emits nothing. Earlier
+snapshots remain valid.
+
+The handler runs synchronously on the importer queue. Return promptly, send UI
+updates to `MainActor` and never wait for another operation on the same importer
+inside the handler. `duration` includes earlier callbacks and excludes the
+current callback.
 
 ## 3. Prepare the graph and choose relationship operations
 
